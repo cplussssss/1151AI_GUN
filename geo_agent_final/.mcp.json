@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "geo-inspector": {
+      "command": "python",
+      "args": ["servers/geo_server.py"]
+    },
+    "brand-guideline": {
+      "command": "python",
+      "args": ["servers/brand_server.py"],
+      "env": { "BRAND_ROLE": "designer" }
+    },
+    "report-log": {
+      "command": "python",
+      "args": ["servers/report_server.py"]
+    }
+  }
+}

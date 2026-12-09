@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# 金鑰：只上傳 .env.example，不要上傳 .env
+.env
+
+# 執行時產生的檔案（python seed_data.py 會重建資料庫）
+geo_agent_final/data/*.db
+geo_agent_final/site/current/
+
+.DS_Store
+Thumbs.db

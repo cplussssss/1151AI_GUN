@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "brand-guideline-manager": {
+      "command": "C:\\改成你的路徑\\geo_agent_final\\venv\\Scripts\\python.exe",
+      "args": ["C:\\改成你的路徑\\geo_agent_final\\servers\\brand_server.py"],
+      "env": { "BRAND_ROLE": "manager" }
+    },
+    "report-log": {
+      "command": "C:\\改成你的路徑\\geo_agent_final\\venv\\Scripts\\python.exe",
+      "args": ["C:\\改成你的路徑\\geo_agent_final\\servers\\report_server.py"]
+    }
+  }
+}

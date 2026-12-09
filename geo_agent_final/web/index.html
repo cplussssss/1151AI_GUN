@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>雲葉茶舖 GEO 品牌助理</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <h1>雲葉茶舖 GEO 品牌助理</h1>
+      <p>讓 AI 說對你的品牌：量測 AI 怎麼說、找出網站的問題、依品牌準則修改</p>
+    </div>
+    <div class="bar-actions">
+      <span id="llm-chip" class="chip">連線中…</span>
+      <a class="btn ghost" href="/site/current/index.html" target="_blank" rel="noopener">開啟官網</a>
+      <button class="btn ghost" id="btn-reset" type="button">重置官網</button>
+    </div>
+  </header>
+
+  <section class="score" aria-labelledby="score-title">
+    <div class="score-head">
+      <h2 id="score-title">AI 答對了幾項品牌事實</h2>
+      <p id="score-note">每一杯是一項官方事實。實心＝AI 答對，空杯＝答錯或沒有來源。</p>
+    </div>
+    <div class="cups-rows" id="cups-rows">
+      <p class="empty">先在步驟 2 讀官網量測一次，這裡會出現結果。</p>
+    </div>
+  </section>
+
+  <div class="layout">
+    <main>
+      <section class="step" id="step-brand">
+        <div class="step-head">
+          <span class="num">1</span>
+          <div>
+            <h2>品牌準則</h2>
+            <p>品牌經理在這裡設定主打訊息和禁用詞。只有品牌經理的身分能修改，Agent 只能讀。</p>
+          </div>
+        </div>
+        <div class="two">
+          <div>
+            <h3>官方事實（標準答案）</h3>
+            <table class="facts" id="facts"></table>
+          </div>
+          <div>
+            <h3>編號規則</h3>
+            <ul class="rules" id="rules"></ul>
+            <form class="add-rule" id="add-rule">
+              <h3>新增規則</h3>
+              <div class="row">
+                <label>類型
+                  <select name="rule_type">
+                    <option value="forbidden">禁用詞</option>
+                    <option value="key_message">主打訊息</option>
+                  </select>
+                </label>
+                <label class="grow">關鍵字（用逗號分開）
+                  <input name="keywords" placeholder="例如：平價, 划算" required>
+                </label>
+              </div>
+              <label>規則說明
+                <input name="text" placeholder="例如：不得出現「平價」「划算」。" required>
+              </label>
+              <button class="btn" type="submit">加入規則</button>
+              <p class="form-msg" id="rule-msg" role="status"></p>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section class="step" id="step-measure">
+        <div class="step-head">
+          <span class="num">2</span>
+          <div>
+            <h2>量測 AI 現在怎麼說</h2>
+            <p>Probe Agent 拿 9 個問題問 AI，Audit Agent 用官方事實逐句比對。「讀官網」模擬 AI 搜尋讀了網站後回答；「只問 AI 記憶」就是期中的 System 1。</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btn-measure" type="button">讀官網量測</button>
+          <button class="btn ghost" id="btn-memory" type="button">只問 AI 記憶</button>
+        </div>
+        <div id="measure-out"></div>
+      </section>
+
+      <section class="step" id="step-analyze">
+        <div class="step-head">
+          <span class="num">3</span>
+          <div>
+            <h2>找出問題並提出修改</h2>
+            <p>GEO Agent 檢查網站並寫草稿，Brand Agent 依編號規則審查。被退回的草稿會修改一次；還是不通過，就交給品牌經理決定。所有數字最後再用程式比對官方資料。</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btn-analyze" type="button">開始分析</button>
+        </div>
+        <div id="analyze-out"></div>
+      </section>
+
+      <section class="step" id="step-approve">
+        <div class="step-head">
+          <span class="num">4</span>
+          <div>
+            <h2>核准、上線、再量測</h2>
+            <p>勾選要採用的修改後核准，官網會立刻更新。接著再量測一次，比較前後差異。</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btn-approve" type="button">核准勾選的修改並更新官網</button>
+          <button class="btn ghost" id="btn-remeasure" type="button">重新量測</button>
+        </div>
+        <p class="form-msg" id="approve-msg" role="status"></p>
+        <div class="preview">
+          <div class="preview-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected="true" data-src="/site/current/index.html">目前的官網</button>
+            <button type="button" role="tab" aria-selected="false" data-src="/site/original/index.html">原始版本</button>
+          </div>
+          <iframe id="site-frame" title="官網預覽" src="/site/current/index.html"></iframe>
+        </div>
+      </section>
+    </main>
+
+    <aside class="trace" aria-labelledby="trace-title">
+      <h2 id="trace-title">MCP 工具呼叫紀錄</h2>
+      <p class="trace-note">每個 Agent 只能用被允許的工具；權限在 MCP server 端檢查。</p>
+      <ol id="trace-list"></ol>
+    </aside>
+  </div>
+
+  <div class="busy" id="busy" hidden><span id="busy-text">處理中…</span></div>
+  <script src="/web/app.js"></script>
+</body>
+</html>

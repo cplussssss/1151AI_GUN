@@ -1,0 +1,42 @@
+:root {
+  --paper: #f6f1e7;
+  --ink: #2f2a22;
+  --muted: #7a6f5f;
+  --leaf: #4f6b4a;
+  --line: #ddd2bf;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Noto Serif TC", "PingFang TC", "Microsoft JhengHei", serif;
+  line-height: 1.8;
+}
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 18px 48px; border-bottom: 1px solid var(--line);
+}
+.logo { height: 40px; }
+nav a { margin-left: 28px; color: var(--ink); text-decoration: none; font-size: 15px; }
+main { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+.hero { position: relative; margin: 32px 0 8px; }
+.hero img { width: 100%; display: block; border-radius: 4px; }
+.slogan {
+  position: absolute; left: 48px; bottom: 36px; margin: 0;
+  font-size: 34px; letter-spacing: 0.2em; color: #fffdf8;
+}
+section h2 { font-size: 22px; letter-spacing: 0.15em; font-weight: 500; margin: 56px 0 16px; }
+.story p { max-width: 36em; color: var(--muted); }
+.menu img, .visit img { width: 100%; max-width: 640px; display: block; }
+.address { color: var(--muted); }
+.footer { margin-top: 72px; padding: 32px 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+
+/* 由 GEO 修改建議加入的區塊 */
+.geo-info { margin-top: 12px; padding: 16px 20px; border-left: 3px solid var(--leaf); background: #fbf8f1; }
+.geo-info p { margin: 4px 0; }
+.geo-menu-text { list-style: none; padding: 0; columns: 2; max-width: 640px; }
+.geo-menu-text li { padding: 4px 0; border-bottom: 1px dotted var(--line); }
+.faq dt { font-weight: 600; margin-top: 16px; }
+.faq dd { margin: 4px 0 0; color: var(--muted); }
+.brand-name { font-size: 26px; font-weight: 500; letter-spacing: 0.2em; margin: 40px 0 0; }
