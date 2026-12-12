@@ -15,6 +15,7 @@
 import json
 import os
 import re
+import secrets
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,9 +24,34 @@ from typing import Any
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+import brand_builder
+
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.getenv("BRAND_DB", ROOT / "data" / "brand.db"))
 ROLE = os.getenv("BRAND_ROLE", "designer")
+BRAND_DIR = Path(os.getenv("BRAND_DIR", ROOT / "data" / "brands"))  # 品牌經理新增的品牌
+ACTIVE_FILE = BRAND_DIR / "active.txt"
+DEMO_ID = "cloudleaf"
+
+
+def brand_path(brand_id: str) -> Path:
+    if brand_id == DEMO_ID:
+        return DB_PATH
+    if not re.fullmatch(r"b[0-9a-f]{8}", brand_id):
+        raise ToolError("品牌編號格式錯誤")
+    path = BRAND_DIR / f"{brand_id}.db"
+    if not path.exists():
+        raise ToolError(f"找不到品牌：{brand_id}")
+    return path
+
+
+def active_id() -> str:
+    """目前使用中的品牌。所有身分的連線都讀同一個設定。"""
+    if ACTIVE_FILE.exists():
+        brand_id = ACTIVE_FILE.read_text(encoding="utf-8").strip()
+        if (BRAND_DIR / f"{brand_id}.db").exists():
+            return brand_id
+    return DEMO_ID
 
 READ_FACTS = {"get_brand_profile", "get_fact", "list_facts", "list_products"}
 ROLE_TOOLS = {
@@ -41,7 +67,7 @@ if ROLE not in ROLE_TOOLS:
 mcp = MCPServer(
     "brand-guideline",
     instructions=(
-        "雲葉茶舖的官方品牌資料。事實（營業時間、價格、地址）只能從這裡查，不可以憑記憶回答。"
+        "目前使用中品牌的官方資料。事實（營業時間、價格、地址）只能從這裡查，不可以憑記憶回答。"
         f"目前身分：{ROLE}。"
     ),
 )
@@ -54,9 +80,10 @@ def allow(tool: str) -> None:
 
 
 def db() -> sqlite3.Connection:
-    if not DB_PATH.exists():
+    path = brand_path(active_id())
+    if not path.exists():
         raise ToolError("找不到品牌資料庫，請先執行 python seed_data.py")
-    con = sqlite3.connect(DB_PATH)
+    con = sqlite3.connect(path)
     con.row_factory = sqlite3.Row
     return con
 
@@ -87,7 +114,9 @@ def get_brand_profile() -> dict:
     """品牌基本資料：名稱、目標市場、業務領域、簡介。用來避免和同名品牌混淆。"""
     allow("get_brand_profile")
     p = profile_dict()
-    return {k: p[k] for k in ("brand_id", "name", "name_en", "market", "domain", "description", "website")}
+    keys = ("brand_id", "name", "name_en", "market", "domain", "description", "website",
+            "street", "district", "locality", "postal_code", "telephone", "opens", "closes")
+    return {k: p.get(k, "") for k in keys}
 
 
 @mcp.tool()
@@ -171,24 +200,85 @@ def generate_jsonld() -> dict:
     items = [{"@type": "MenuItem", "name": prod["name"],
               "offers": {"@type": "Offer", "price": str(prod["price"]), "priceCurrency": "TWD"}}
              for prod in list_products()]
-    data = {
+    data: dict[str, Any] = {
         "@context": "https://schema.org",
-        "@type": "CafeOrCoffeeShop",
+        "@type": p.get("business_type") or "CafeOrCoffeeShop",
         "name": p["name"],
-        "alternateName": p["name_en"],
         "description": p["description"],
-        "servesCuisine": "茶飲",
-        "telephone": p["telephone"],
-        "address": {"@type": "PostalAddress", "streetAddress": p["street"],
-                    "addressLocality": p["locality"], "addressRegion": p["district"],
-                    "postalCode": p["postal_code"], "addressCountry": "TW"},
-        "openingHoursSpecification": [{"@type": "OpeningHoursSpecification",
-                                       "dayOfWeek": p["opening_days"].split(","),
-                                       "opens": p["opens"], "closes": p["closes"]}],
-        "hasMenu": {"@type": "Menu", "hasMenuSection": {"@type": "MenuSection", "name": "茶飲",
-                                                         "hasMenuItem": items}},
     }
+    if p.get("name_en"):
+        data["alternateName"] = p["name_en"]
+    if data["@type"] == "CafeOrCoffeeShop" and p["brand_id"] == DEMO_ID:
+        data["servesCuisine"] = "茶飲"
+    if p.get("telephone"):
+        data["telephone"] = p["telephone"]
+    if p.get("street"):
+        address = {"@type": "PostalAddress", "streetAddress": p["street"], "addressLocality": p["locality"],
+                   "addressRegion": p["district"], "postalCode": p["postal_code"], "addressCountry": "TW"}
+        data["address"] = {k: v for k, v in address.items() if v}
+    if p.get("opens"):
+        data["openingHoursSpecification"] = [{"@type": "OpeningHoursSpecification",
+                                              "dayOfWeek": p["opening_days"].split(","),
+                                              "opens": p["opens"], "closes": p["closes"]}]
+    if items:
+        data["hasMenu"] = {"@type": "Menu", "hasMenuSection": {
+            "@type": "MenuSection", "name": "茶飲" if p["brand_id"] == DEMO_ID else "品項", "hasMenuItem": items}}
     return data
+
+
+# ---------- 品牌管理（品牌經理） ----------
+
+@mcp.tool()
+def list_brands() -> dict:
+    """（品牌經理）列出所有品牌，以及目前使用中的品牌。"""
+    allow("list_brands")
+    def name_of(path: Path) -> str:
+        con = sqlite3.connect(path)
+        try:
+            return con.execute("SELECT value FROM profile WHERE key = 'name'").fetchone()[0]
+        finally:
+            con.close()
+    items = [{"brand_id": DEMO_ID, "name": name_of(DB_PATH), "demo": True}]
+    if BRAND_DIR.is_dir():
+        items += [{"brand_id": f.stem, "name": name_of(f), "demo": False} for f in sorted(BRAND_DIR.glob("b*.db"))]
+    return {"active": active_id(), "items": items}
+
+
+@mcp.tool()
+def select_brand(brand_id: str) -> dict:
+    """（品牌經理）切換使用中的品牌。之後所有查詢、審查都用這個品牌的資料。"""
+    allow("select_brand")
+    brand_path(brand_id)
+    BRAND_DIR.mkdir(parents=True, exist_ok=True)
+    ACTIVE_FILE.write_text(brand_id, encoding="utf-8")
+    return {"active": brand_id}
+
+
+@mcp.tool()
+def save_brand(brand: dict, brand_id: str = "") -> dict:
+    """（品牌經理）新增或更新品牌，並切換過去。
+    brand：name（必填）、name_en、domain、description、business_type、city、district、street、postal_code、
+    telephone、opens、closes、closed_days、products[{name, price}]、custom_facts[{label, value, keywords}]、
+    key_messages、forbidden。"""
+    allow("save_brand")
+    if brand_id == DEMO_ID:
+        raise ToolError("示範品牌不能修改，請新增自己的品牌")
+    if brand_id:
+        brand_path(brand_id)
+    brand_id = brand_id or "b" + secrets.token_hex(4)
+    try:
+        result = brand_builder.build(BRAND_DIR / f"{brand_id}.db", brand_id, brand)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    ACTIVE_FILE.write_text(brand_id, encoding="utf-8")
+    return result
+
+
+@mcp.tool()
+def get_brand_form() -> dict:
+    """（品牌經理）讀取使用中品牌的填寫內容，供編輯。示範品牌回傳空物件。"""
+    allow("get_brand_form")
+    return json.loads(profile_dict().get("form") or "{}")
 
 
 # ---------- 修改（有權限限制） ----------

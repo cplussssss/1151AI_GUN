@@ -11,6 +11,7 @@ from typing import Any
 from openai import AsyncOpenAI
 
 DEFAULT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+DEFAULT_VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 
 
 class LLM:
@@ -19,6 +20,7 @@ class LLM:
         token = os.getenv("CLOUDFLARE_API_TOKEN")
         wanted = os.getenv("LLM_MODE", "auto").lower()
         self.model = os.getenv("CLOUDFLARE_MODEL", DEFAULT_MODEL)
+        self.vision_model = os.getenv("CLOUDFLARE_VISION_MODEL", DEFAULT_VISION_MODEL)
         self.client: AsyncOpenAI | None = None
         base_url = os.getenv("LLM_BASE_URL")  # 選用：改接其他 OpenAI 相容服務（測試時也用這個）
         if wanted != "mock" and token and (account or base_url):
@@ -45,6 +47,20 @@ class LLM:
         resp = await self.client.chat.completions.create(
             model=self.model, max_tokens=max_tokens, temperature=0.2,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
+        return resp.choices[0].message.content or ""
+
+    async def read_image(self, prompt: str, data_url: str) -> str:
+        """用看得懂圖片的模型讀截圖。"""
+        if self.client is None:
+            raise RuntimeError("模擬模式沒有 LLM")
+        if self.calls >= self.max_calls:
+            raise RuntimeError("已達本次啟動的 LLM 呼叫上限（保護免費額度）")
+        self.calls += 1
+        resp = await self.client.chat.completions.create(
+            model=self.vision_model, max_tokens=1500, temperature=0,
+            messages=[{"role": "user", "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": data_url}}]}])
         return resp.choices[0].message.content or ""
 
     async def chat_json(self, system: str, user: str, max_tokens: int = 900) -> Any:

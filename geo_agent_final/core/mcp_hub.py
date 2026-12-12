@@ -25,21 +25,27 @@ SERVERS = {
     "brand@manager": ("brand_server.py", "manager"),
     "geo": ("geo_server.py", None),
     "report": ("report_server.py", None),
+    "intake": ("intake_server.py", None),
 }
 
 ALL = "*"
+# 回傳清單的工具：只有一項時 SDK 只給一個區塊，要包回 list
+LIST_TOOLS = {"list_facts", "list_products", "list_similar_names", "get_rules", "get_key_messages",
+              "list_rules_all", "list_edit_requests"}
 AGENT_ACCESS: dict[str, dict[str, Any]] = {
     "Probe Agent": {"brand@measure": {"get_brand_profile", "list_facts", "get_key_messages"},
-                    "geo": {"get_crawler_view"}, "report": {"create_run"}},
+                    "geo": {"get_crawler_view", "get_page_text"}, "report": {"create_run"}, "intake": {"get_submission"}},
     "Audit Agent": {"brand@measure": {"list_facts", "get_key_messages"},
                     "report": {"save_claims", "save_summary"}},
-    "GEO Agent": {"geo": {"audit_page", "get_meta", "get_structured_data", "get_headings", "list_images",
+    "GEO Agent": {"geo": {"audit_citability", "audit_page", "audit_source", "audit_visible_text", "get_meta", "get_structured_data", "get_headings", "list_images",
                           "find_fact_in_text", "find_hidden_instructions", "get_page_text"},
                   "brand@geo": {"get_brand_profile", "get_fact", "list_facts", "list_products", "generate_jsonld"},
-                  "report": {"create_run", "save_issues", "save_draft"}},
+                  "report": {"create_run", "save_issues", "save_draft"},
+                  "intake": {"get_submission", "get_screenshot"}},
     "Brand Agent": {"brand@review": {"get_rules", "get_fact", "list_facts"}, "report": {"save_draft"}},
     "Validator": {"brand@measure": {"list_facts", "list_products", "get_brand_profile"}},
     "品牌經理": {"brand@manager": ALL, "report": {"save_draft", "get_report"}},
+    "使用者": {"intake": {"submit_code", "submit_screenshot", "get_submission", "save_fixed", "get_fixed"}},
     "系統": {"report": ALL},
 }
 
@@ -108,6 +114,8 @@ class Hub:
         try:
             result = await self.clients[server].call_tool(tool, args or {})
             data = _parse(result)
+            if tool in LIST_TOOLS and isinstance(data, dict):
+                data = [data]
             self.log(agent, "tool", f"{server}.{tool}", server=server, tool=tool,
                      ok=True, ms=round((time.perf_counter() - started) * 1000), preview=_short(data))
             return data

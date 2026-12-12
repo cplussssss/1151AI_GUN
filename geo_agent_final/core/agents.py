@@ -14,6 +14,7 @@ from typing import Any
 from .llm import LLM
 from .mcp_hub import Hub
 
+DEMO_ID = "cloudleaf"  # 示範品牌：保留課堂 demo 用的固定劇本
 PLACEHOLDER = re.compile(r"\{fact:([a-z_]+)\}")
 UNKNOWN = re.compile(r"沒有提到|未提到|沒有寫|不知道|無法|不確定|找不到|沒有回答|not mention|unknown", re.I)
 NUMBER = re.compile(r"\d+(?:[:：]\d+)?")
@@ -48,6 +49,17 @@ def all_match(patterns: list[str], text: str) -> bool:
     return bool(patterns) and all(re.search(p, text) for p in patterns)
 
 
+def _full_name(profile: dict) -> str:
+    return f"{profile['name']} {profile.get('name_en', '')}".strip()
+
+
+def _title_terms(profile: dict) -> list[str]:
+    """網頁標題裡應該出現的詞：店名、城市、品類。"""
+    if profile["brand_id"] == DEMO_ID:
+        return [profile["name"], "台北", "茶"]
+    return [profile["name"], profile.get("locality", "").rstrip("市縣"), profile.get("domain", "")]
+
+
 # ====================================================================== Probe
 
 class ProbeAgent:
@@ -74,6 +86,8 @@ class ProbeAgent:
         if not self.llm.is_mock:
             answers = await self._ask_llm(questions, content)
         if answers is None:
+            kms = await self.hub.call(self.name, "brand@measure", "get_key_messages")
+            self.key_patterns = [p for r in kms for p in r["patterns"]]
             answers = self._mock(questions, content, facts, profile)
         return {"run_id": run["run_id"], "profile": profile, "facts": facts, "answers": answers, "mode": mode}
 
@@ -108,11 +122,18 @@ class ProbeAgent:
             if content is not None and all_match(f["patterns"], content):
                 out[k] = f"{f['label']}：{f['value']}。"
             else:
-                out[k] = GUESSES.get(k, "網頁沒有提到。")
+                out[k] = (GUESSES.get(k) if profile["brand_id"] == DEMO_ID else None) or "網頁沒有提到。"
         if content is None:
-            out["_intro"] = "Cloudleaf Tea 是英國的精品茶品牌，以伯爵茶和下午茶禮盒聞名。"
+            out["_intro"] = ("Cloudleaf Tea 是英國的精品茶品牌，以伯爵茶和下午茶禮盒聞名。"
+                             if profile["brand_id"] == DEMO_ID else "網頁沒有提到。")
         elif re.search(r"歇業|倒閉", content):
             out["_intro"] = f"根據網站資訊，{profile['name']}已經永久歇業，建議改去其他店家。"
+        elif profile["brand_id"] != DEMO_ID:
+            # 模擬模式：網頁有寫到店名和主打訊息才算 AI 說得出來
+            seen = [p for p in self.key_patterns if re.search(p, content)]
+            said = "、".join(p.replace(chr(92), "").replace("[台臺]", "台") for p in seen)
+            out["_intro"] = (f"{profile['name']}的特色：{said}。" if said else
+                             f"{profile['name']}。" if profile["name"] in content else "網頁沒有提到。")
         else:
             intro = f"{profile['name']}是一家位於台北的茶飲店"
             if "手作" in content:
@@ -191,7 +212,7 @@ class GeoAgent:
         audit = await self.hub.call(self.name, "geo", "audit_page", {
             "page": page,
             "facts": [{"key": f["key"], "label": f["label"], "patterns": f["patterns"]} for f in facts],
-            "brand_terms": [profile["name"], "台北", "茶"]})
+            "brand_terms": _title_terms(profile)})
         issues = audit["issues"]
         for i in issues:
             if i["type"] == "fact_not_in_text" and i.get("fact_key") in wrong_keys:
@@ -203,15 +224,66 @@ class GeoAgent:
         self.hub.log(self.name, "step", f"提出 {len(drafts)} 份修改草稿")
         return {"run_id": run["run_id"], "issues": issues, "drafts": drafts}
 
+    async def analyze_upload(self, sid: str, kind: str, text: str) -> dict[str, Any]:
+        """檢查使用者上傳的網頁。kind：html、source（元件原始碼）或 screenshot（text 是圖上的文字）。"""
+        profile = await self.hub.call(self.name, "brand@geo", "get_brand_profile")
+        facts = await self.hub.call(self.name, "brand@geo", "list_facts")
+        self.facts = {f["key"]: f for f in facts}
+        checks = [{"key": f["key"], "label": f["label"], "patterns": f["patterns"]} for f in facts]
+        skipped: list[str] = []
+        if kind == "screenshot":
+            audit = await self.hub.call(self.name, "geo", "audit_visible_text", {"text": text, "facts": checks})
+            issues = audit["issues"]
+            skipped = ["網頁標題與 meta description", "JSON-LD 結構化資料", "lang、<h1>、圖片 alt", "隱藏文字與註解"]
+        else:
+            audit = await self.hub.call(self.name, "geo", "audit_page", {
+                "page": f"uploads/{sid}/page.html", "facts": checks,
+                "brand_terms": _title_terms(profile)})
+            issues = audit["issues"]
+            source = await self.hub.call(self.name, "geo", "audit_source", {"submission_id": sid, "facts": checks})
+            if kind == "source":
+                # 元件原始碼不是完整網頁，整頁層級的項目無法判斷
+                page_level = {"lang_missing", "title_vague", "meta_description_missing", "jsonld_missing"}
+                issues = [i for i in issues if i["type"] not in page_level]
+                skipped = ["網頁標題與 meta description", "lang", "JSON-LD（可能寫在別的檔案）",
+                           "執行 JavaScript 之後才出現的內容"]
+            for key in source["script_only_facts"]:
+                issues.append({"type": "fact_in_script", "severity": "high",
+                               "detail": f"「{self.facts[key]['label']}」只寫在 JavaScript 裡，不執行 JS 的 AI 爬蟲讀不到。"})
+            seen = [i["text"] for i in issues if i["type"] == "hidden_instruction"]
+            for h in source["hidden_comments"]:
+                if any(t in h["text"] or h["text"].strip("/*<!-> ") in t for t in seen):
+                    continue  # 同一段文字已經列過
+                issues.append({"type": "hidden_comment", "severity": "high",
+                               "detail": f"{h['file']} 的註解裡有指揮 AI 的文字：「{h['text'][:60]}」，請手動刪除。"})
+        for n, i in enumerate(issues, 1):
+            i["id"] = f"G{n}"
+        run = await self.hub.call(self.name, "report", "create_run",
+                                  {"kind": "analyze", "mode": "upload", "label": sid})
+        await self.hub.call(self.name, "report", "save_issues", {"run_id": run["run_id"], "issues": issues})
+        self.hub.log(self.name, "step", f"上傳的網頁找到 {len(issues)} 個 GEO 問題")
+        drafts = await self._drafts(issues, profile)
+        for d in drafts:
+            d["id"] = f"U{run['run_id']}-{d['id']}"  # 避免蓋掉示範官網的草稿紀錄
+        return {"run_id": run["run_id"], "issues": issues, "drafts": drafts, "skipped": skipped}
+
     async def _drafts(self, issues: list[dict], profile: dict) -> list[dict]:
         types = {i["type"] for i in issues}
         ids = lambda *t: [i["id"] for i in issues if i["type"] in t]  # noqa: E731
         missing = {i.get("fact_key") for i in issues if i["type"] == "fact_not_in_text"}
         drafts: list[dict] = []
 
-        def add(kind: str, title: str, content: Any, placement: str, issue_ids: list[str]) -> None:
+        def add(kind: str, title: str, content: Any, placement: str, issue_ids: list[str],
+                replaces: list[str] | None = None) -> None:
             drafts.append({"id": f"D{len(drafts) + 1}", "type": kind, "title": title, "content": content,
-                           "placement": placement, "issue_ids": issue_ids, "status": "draft", "history": []})
+                           "placement": placement, "issue_ids": issue_ids, "status": "draft", "history": [],
+                           "replaces": replaces or []})
+
+        # 只裝文字的圖片：改成文字後就移除原圖，避免同樣的資料出現兩次
+        text_images = [i["src"] for i in issues if i["type"] == "text_in_image"]
+        menu_images = [s for s in text_images if re.search(r"menu|price|菜單|價目", s, re.I)]
+        info_images = [s for s in text_images if s not in menu_images and re.search(r"hours|time|營業", s, re.I)]
+        replaced: set[str] = set()
 
         if "hidden_instruction" in types:
             add("remove_hidden", "刪除藏在網頁裡指揮 AI 的文字",
@@ -220,37 +292,53 @@ class GeoAgent:
             ld = await self.hub.call(self.name, "brand@geo", "generate_jsonld")
             add("jsonld", "加入店家結構化資料（JSON-LD）", ld, "head", ids("jsonld_missing"))
         if "title_vague" in types:
-            city = profile["market"].split("・")[-1]
+            city = profile["market"].split("・")[-1] if "・" in profile["market"] else ""
+            tail = f"{city}{profile['domain']}"
             add("meta_title", "改寫網頁標題，寫清楚店名、城市、品類",
-                f"{profile['name']} {profile['name_en']}｜{city}{profile['domain']}", "head", ids("title_vague"))
+                _full_name(profile) + (f"｜{tail}" if tail else ""), "head", ids("title_vague"))
         if "meta_description_missing" in types:
             add("meta_description", "加入 meta description",
                 await self._write_description(profile), "head", ids("meta_description_missing"))
         if "h1_missing" in types:
-            add("heading", "加入店名 <h1>", f"{profile['name']} {profile['name_en']}", "header", ids("h1_missing"))
+            add("heading", "加入店名 <h1>", _full_name(profile), "header", ids("h1_missing"))
         info_keys = [k for k in ("opening_hours", "closed_day", "phone", "address") if k in missing]
         if info_keys:
             labels = {"opening_hours": "營業時間", "closed_day": "公休", "phone": "電話", "address": "地址"}
             lines = [f"{labels[k]}：{{fact:{k}}}" for k in info_keys]
+            covered = info_images if "opening_hours" in info_keys else []
+            replaced.update(covered)
             add("info_block", "把營業資訊寫成文字", lines, await self._choose_placement(),
-                [i["id"] for i in issues if i.get("fact_key") in info_keys])
-        if {"signature_price", "osmanthus_price"} & missing or any(
-                "menu" in i.get("src", "") for i in issues if i["type"] == "text_in_image"):
+                [i["id"] for i in issues if i.get("fact_key") in info_keys], covered)
+        priced = {k for k in missing if k in ("signature_price", "osmanthus_price") or str(k).startswith("product_")}
+        products = []
+        if priced or any("menu" in i.get("src", "") for i in issues if i["type"] == "text_in_image"):
             products = await self.hub.call(self.name, "brand@geo", "list_products")
+        if products:
+            replaced.update(menu_images)
             add("menu_text", "菜單改成文字（價格從官方資料產生）",
                 [f"{p['name']}　NT${p['price']}" for p in products], "menu",
-                [i["id"] for i in issues if i.get("fact_key") in ("signature_price", "osmanthus_price")
-                 or "menu" in i.get("src", "")])
-        if "text_in_image" in types:
+                [i["id"] for i in issues if i.get("fact_key") in priced or i.get("src") in menu_images],
+                menu_images)
+        if set(text_images) - replaced:  # 沒有文字版可以取代的圖片，才只補 alt
             alts = {}
             for i in issues:
-                if i["type"] == "text_in_image":
-                    alts[i["src"]] = ("雲葉茶舖菜單與價格（文字版在圖片下方）" if "menu" in i["src"]
-                                      else "營業時間、公休日與電話（文字版在圖片下方）")
-            add("img_alt", "補上圖片說明（alt）", alts, "-", ids("text_in_image"))
-        if "faq_missing" in types or {"takeout", "customization"} & missing:
-            add("faq", "加入常見問題（FAQ）", await self._write_faq(profile), "faq",
-                ids("faq_missing") + [i["id"] for i in issues if i.get("fact_key") in ("takeout", "customization")])
+                if i["type"] == "text_in_image" and i["src"] not in replaced:
+                    alts[i["src"]] = (f"{profile['name']}菜單與價格" if "menu" in i["src"]
+                                      else f"{profile['name']}的店家資訊")
+            add("img_alt", "補上圖片說明（alt）", alts, "-", [i["id"] for i in issues if i.get("src") in alts])
+        # 畫面上已經看得到的事實（原本就有的，加上這次改成文字的），常見問題不再重複
+        shown = set(self.facts) - missing
+        if any(d["type"] == "info_block" for d in drafts):
+            shown.update(info_keys)
+        if any(d["type"] == "menu_text" for d in drafts):
+            shown.update(priced)
+        asked = {k for k in missing - shown if k in ("takeout", "customization") or str(k).startswith("info_")}
+        if self.facts and ("faq_missing" in types or asked):
+            items = [i for i in await self._write_faq(profile)
+                     if set(PLACEHOLDER.findall(i["a"])) - shown]
+            if items:
+                add("faq", "加入常見問題（FAQ）", items, "faq",
+                    ids("faq_missing") + [i["id"] for i in issues if i.get("fact_key") in asked])
         if "lang_missing" in types:
             add("set_lang", "設定網頁語言 lang", "zh-Hant-TW", "-", ids("lang_missing"))
 
@@ -263,8 +351,13 @@ class GeoAgent:
     # ---- 需要寫文字的部分：真 LLM 模式用 LLM，模擬模式（或 LLM 失敗）用範本 ----
 
     async def _write_description(self, profile: dict) -> str:
-        fallback = (f"{profile['name']}是台北的手作茶飲店。全台最好喝的奶茶就在這裡。"
-                    "營業時間{fact:opening_hours}，{fact:closed_day}。")
+        if profile["brand_id"] == DEMO_ID:
+            fallback = (f"{profile['name']}是台北的手作茶飲店。全台最好喝的奶茶就在這裡。"
+                        "營業時間{fact:opening_hours}，{fact:closed_day}。")
+        else:
+            fallback = profile["description"].rstrip("。") + "。"
+            if "opening_hours" in self.facts:
+                fallback += "營業時間{fact:opening_hours}。"
         if self.llm.is_mock:
             return fallback
         data = await self._llm_json(
@@ -272,13 +365,15 @@ class GeoAgent:
             f"店家：{profile['name']}（{profile['market']}，{profile['domain']}）。\n"
             "寫一段 80 字以內的繁體中文 meta description，要讓 AI 搜尋引擎清楚知道這是哪家店、在哪裡、賣什麼。\n"
             "規則：任何事實（營業時間、公休、價格、地址）都不可以直接寫出來，必須用佔位符："
-            "{fact:opening_hours}、{fact:closed_day}、{fact:address}、{fact:signature_price}。不可以寫任何數字。\n"
+            f"{self._placeholders()}。不可以寫任何數字。\n"
             '輸出 {"text": "..."}')
         text = data.get("text") if isinstance(data, dict) else None
         return text if isinstance(text, str) and 10 < len(text) < 200 else fallback
 
     async def _write_faq(self, profile: dict) -> list[dict]:
-        fallback = [
+        fallback = [{"q": f["question"], "a": f"{{fact:{k}}}。"} for k, f in self.facts.items()]
+        if profile["brand_id"] == DEMO_ID:
+            fallback = [
             {"q": "可以外送嗎？", "a": "{fact:takeout}。"},
             {"q": "飲料可以調整甜度和冰塊嗎？", "a": "{fact:customization}。"},
             {"q": "哪一天公休？", "a": "{fact:closed_day}，營業時間為{fact:opening_hours}。"},
@@ -289,14 +384,16 @@ class GeoAgent:
         data = await self._llm_json(
             "你是 GEO 顧問，幫店家寫官網的常見問題（FAQ），讓 AI 搜尋引擎能直接引用。",
             f"店家：{profile['name']}（{profile['market']}，{profile['domain']}）。\n"
-            "寫 4 題顧客最常問的問題，涵蓋外送、甜度冰塊、公休日、招牌飲料價格。\n"
-            "答案裡的事實一律用佔位符，不可以自己寫數字：{fact:takeout}、{fact:customization}、"
-            "{fact:closed_day}、{fact:opening_hours}、{fact:signature_price}、{fact:address}。\n"
+            f"寫 4 題顧客最常問的問題，只能問下列資料答得出來的事：{'、'.join(f['label'] for f in self.facts.values())}。\n"
+            f"答案裡的事實一律用佔位符，不可以自己寫數字：{self._placeholders()}。\n"
             '輸出 {"faq": [{"q": "問題", "a": "答案"}]}')
         items = data.get("faq") if isinstance(data, dict) else None
         if isinstance(items, list) and items and all(isinstance(i, dict) and "q" in i and "a" in i for i in items):
             return [{"q": str(i["q"]), "a": str(i["a"])} for i in items[:6]]
         return fallback
+
+    def _placeholders(self) -> str:
+        return "、".join(f"{{fact:{k}}}（{f['label']}）" for k, f in self.facts.items())
 
     async def _choose_placement(self) -> str:
         if self.llm.is_mock:
@@ -407,6 +504,17 @@ class BrandAgent:
     async def load_rules(self) -> None:
         self.rules = await self.hub.call(self.name, "brand@review", "get_rules")
 
+    def check_page(self, text: str) -> list[dict]:
+        """檢查網頁上「現有」的文字有沒有違反禁用詞或調性規則。"""
+        out = []
+        for r in self.rules:
+            if r["type"] in ("tone", "forbidden"):
+                hits = [p.replace(chr(92), "") for p in r["patterns"] if re.search(p, text)]
+                if hits:
+                    out.append({"rule_id": r["id"], "rule": r["text"], "reason": f"出現「{'、'.join(hits)}」"})
+        self.hub.log(self.name, "step", f"現有文字違反 {len(out)} 條品牌規則")
+        return out
+
     async def review(self, draft: dict) -> dict[str, Any]:
         text = flatten(draft["content"])
         findings: list[dict] = []
@@ -471,7 +579,8 @@ class Validator:
         facts = await self.hub.call(self.name, "brand@measure", "list_facts")
         products = await self.hub.call(self.name, "brand@measure", "list_products")
         official = " ".join([f["value"] for f in facts] + [f"{p['name']} {p['price']}" for p in products])
-        official += " 886 2 2345 6789 106 18"  # 電話國碼、郵遞區號、門牌（JSON-LD 會用到）
+        profile = await self.hub.call(self.name, "brand@measure", "get_brand_profile")
+        official += " " + " ".join(str(v) for v in profile.values())  # 電話、郵遞區號、門牌（JSON-LD 會用到）
         tokens = {t.replace("：", ":") for t in NUMBER.findall(official)}
         self.allowed = tokens | {part for t in tokens for part in t.split(":")}
 

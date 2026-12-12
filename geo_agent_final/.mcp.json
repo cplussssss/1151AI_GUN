@@ -12,6 +12,10 @@
     "report-log": {
       "command": "python",
       "args": ["servers/report_server.py"]
+    },
+    "page-intake": {
+      "command": "python",
+      "args": ["servers/intake_server.py"]
     }
   }
 }

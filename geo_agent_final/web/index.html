@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>雲葉茶舖 GEO 品牌助理</title>
+  <title>GEO 品牌助理</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/web/style.css">
@@ -11,11 +11,12 @@
 <body>
   <header class="bar">
     <div class="brand">
-      <h1>雲葉茶舖 GEO 品牌助理</h1>
+      <h1>GEO 品牌助理</h1>
       <p>讓 AI 說對你的品牌：量測 AI 怎麼說、找出網站的問題、依品牌準則修改</p>
     </div>
     <div class="bar-actions">
       <span id="llm-chip" class="chip">連線中…</span>
+      <a class="btn ghost" href="#step-upload">檢查我的網頁</a>
       <a class="btn ghost" href="/site/current/index.html" target="_blank" rel="noopener">開啟官網</a>
       <button class="btn ghost" id="btn-reset" type="button">重置官網</button>
     </div>
@@ -33,6 +34,53 @@
 
   <div class="layout">
     <main>
+      <section class="step" id="step-upload">
+        <div class="step-head">
+          <span class="num">＋</span>
+          <div>
+            <h2>讓生成式 AI 提到你、引用你</h2>
+            <p>量測 AI 回答一般問題時會不會提及、引用你的網頁，找出內容和結構的問題，改完用同一組問題再量一次。</p>
+          </div>
+        </div>
+        <form id="upload-form" class="upload">
+          <label>你的品牌名稱 *<input id="up-brand" required></label>
+          <fieldset class="upload-kind">
+            <legend>輸入方式</legend>
+            <label><input type="radio" name="kind" value="paste" checked> 貼上 HTML</label>
+            <label><input type="radio" name="kind" value="files"> 上傳程式碼檔案</label>
+            <label><input type="radio" name="kind" value="shot"> 網頁截圖</label>
+          </fieldset>
+          <div data-kind="paste">
+            <label>HTML 原始碼
+              <textarea id="up-html" rows="10" spellcheck="false" placeholder="<!DOCTYPE html> …"></textarea>
+            </label>
+          </div>
+          <div data-kind="files" hidden>
+            <label>HTML、CSS、JS、JSX、TSX、Vue、Svelte（可多選）
+              <input type="file" id="up-files" multiple accept=".html,.htm,.css,.js,.mjs,.jsx,.ts,.tsx,.vue,.svelte,.json">
+            </label>
+            <p class="form-msg">有 HTML 檔時檢查 index.html（沒有就取第一個 HTML）。只有元件原始碼時做靜態分析，不會執行程式。</p>
+          </div>
+          <div data-kind="shot" hidden>
+            <label>截圖（PNG、JPG、WebP，4 MB 以內）
+              <input type="file" id="up-shot" accept="image/png,image/jpeg,image/webp">
+            </label>
+            <img id="shot-preview" alt="你選的截圖" hidden>
+            <label>截圖上的文字（選填。模擬模式必填）
+              <textarea id="up-text" rows="4" placeholder="留空時由 AI 讀圖；AI 讀錯時，可在這裡貼上正確文字"></textarea>
+            </label>
+          </div>
+          <label>顧客會問 AI 的問題（一行一題，不要寫品牌名，最多 5 題。留空由 AI 擬定）
+            <textarea id="up-questions" rows="3" placeholder="台中有推薦的手工皮夾店嗎？"></textarea>
+          </label>
+          <label>競爭者網頁的文字（選填。多個用單獨一行 --- 分開，最多 4 個。沒有競爭者時，引用率沒有參考價值）
+            <textarea id="up-competitors" rows="4"></textarea>
+          </label>
+          <button class="btn" type="submit">開始檢查</button>
+          <p class="form-msg" id="upload-msg" role="status"></p>
+        </form>
+        <div id="upload-out"></div>
+      </section>
       <section class="step" id="step-brand">
         <div class="step-head">
           <span class="num">1</span>
@@ -41,6 +89,62 @@
             <p>品牌經理在這裡設定主打訊息和禁用詞。只有品牌經理的身分能修改，Agent 只能讀。</p>
           </div>
         </div>
+        <div class="brand-pick">
+          <label>目前的品牌 <select id="brand-select"></select></label>
+          <button class="btn" type="button" id="btn-new-brand">新增品牌</button>
+          <button class="btn ghost" type="button" id="btn-edit-brand" hidden>編輯這個品牌</button>
+        </div>
+        <form id="brand-form" class="brand-form" hidden>
+          <h3 id="brand-form-title">新增品牌</h3>
+          <p class="form-msg">只有品牌名稱必填。有填的項目才會拿來比對，請只填確定正確的資料。</p>
+          <div class="grid">
+            <label>品牌名稱 *<input name="name" required></label>
+            <label>英文名稱<input name="name_en"></label>
+            <label>行業<input name="domain" placeholder="例如：手工皮件店"></label>
+            <label>店家類型
+              <select name="business_type">
+                <option value="LocalBusiness">一般實體店家</option>
+                <option value="CafeOrCoffeeShop">咖啡廳／茶飲</option>
+                <option value="Restaurant">餐廳</option>
+                <option value="Bakery">烘焙</option>
+                <option value="Store">零售商店</option>
+                <option value="Organization">公司或線上品牌</option>
+              </select>
+            </label>
+            <label>城市<input name="city" placeholder="例如：台中市"></label>
+            <label>行政區<input name="district" placeholder="例如：西區"></label>
+            <label>街道門牌<input name="street" placeholder="例如：美村路 1 號"></label>
+            <label>郵遞區號<input name="postal_code"></label>
+            <label>電話<input name="telephone" placeholder="例如：04-1234-5678"></label>
+            <label>開始營業<input name="opens" type="time"></label>
+            <label>結束營業<input name="closes" type="time"></label>
+          </div>
+          <fieldset class="days"><legend>公休日</legend>
+            <label><input type="checkbox" name="closed_days" value="Monday">一</label>
+            <label><input type="checkbox" name="closed_days" value="Tuesday">二</label>
+            <label><input type="checkbox" name="closed_days" value="Wednesday">三</label>
+            <label><input type="checkbox" name="closed_days" value="Thursday">四</label>
+            <label><input type="checkbox" name="closed_days" value="Friday">五</label>
+            <label><input type="checkbox" name="closed_days" value="Saturday">六</label>
+            <label><input type="checkbox" name="closed_days" value="Sunday">日</label>
+          </fieldset>
+          <label>一句話介紹<input name="description"></label>
+          <label>產品與價格（一行一項：名稱, 價格。前 4 項會拿來問 AI）
+            <textarea name="products" rows="4" placeholder="短夾, 1280"></textarea>
+          </label>
+          <label>其他官方事實（一行一項：名稱 | 內容 | 關鍵字。關鍵字選填，用逗號分開）
+            <textarea name="custom_facts" rows="3" placeholder="保固 | 手工車縫保固一年 | 保固, 一年"></textarea>
+          </label>
+          <div class="new-only">
+            <label>主打訊息（一行一則，寫短詞）<textarea name="key_messages" rows="2" placeholder="台灣手工"></textarea></label>
+            <label>禁用詞（用逗號分開）<input name="forbidden" placeholder="便宜, 廉價"></label>
+          </div>
+          <div class="actions">
+            <button class="btn" type="submit">儲存並使用這個品牌</button>
+            <button class="btn ghost" type="button" id="btn-cancel-brand">取消</button>
+          </div>
+          <p class="form-msg" id="brand-msg" role="status"></p>
+        </form>
         <div class="two">
           <div>
             <h3>官方事實（標準答案）</h3>
@@ -122,6 +226,7 @@
           <iframe id="site-frame" title="官網預覽" src="/site/current/index.html"></iframe>
         </div>
       </section>
+
     </main>
 
     <aside class="trace" aria-labelledby="trace-title">

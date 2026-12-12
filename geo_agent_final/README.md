@@ -11,6 +11,7 @@
 | Brand guideline server | `servers/brand_server.py` | 品牌事實、產品、編號規則。用 `BRAND_ROLE` 決定身分，權限在 server 端檢查 |
 | GEO inspector server | `servers/geo_server.py` | 檢查網頁的 GEO 問題（全部是規則判斷，不用 LLM） |
 | Report log server | `servers/report_server.py` | 記錄每次量測、問題、草稿與審查歷程 |
+| Page intake server | `servers/intake_server.py` | 收下使用者上傳的 HTML、前端程式碼、截圖，保存在 `data/uploads/` |
 | Agent 與流程 | `core/agents.py`、`core/pipeline.py` | Probe、Audit、GEO、Brand Agent，退回流程，數字驗證 |
 | 網頁前端 | `app.py`、`web/` | FastAPI 後端加純 HTML 前端（評審 demo 用） |
 | Demo 官網 | `site/original/`（原始）、`site/current/`（會被修改） | 故意放了 GEO 問題的茶舖官網 |
@@ -25,6 +26,25 @@
 | `geo_agent` | GEO Agent | 只讀事實和產品，**不能讀品牌理念** |
 | `brand_agent` | Brand Agent | 讀事實和規則，用來審查 |
 | `measure` | Probe、Audit Agent、Validator | 讀問題、比對規則、主打訊息 |
+
+## 讓生成式 AI 提到你、引用你（網頁最上方）
+
+GEO 的目標是：使用者問一般問題時，生成式 AI 願意提到你的品牌、引用你的內容。
+
+1. 輸入品牌名稱和網頁（貼上 HTML、上傳前端檔案、或截圖）。
+2. 輸入顧客會問的問題（留空由 AI 擬定）和競爭者網頁的文字。
+3. 系統模擬生成式搜尋：讓 LLM 從你和競爭者的網頁中回答，計算提到幾題、引用幾題。
+4. 稽核內容與結構：開頭有沒有直接說明、標題是否對應顧客問題、有沒有數據、來源、引言、日期、結構化資料等。
+5. LLM 只用網頁原有內容寫直接回答的段落；答不出來的列為「內容缺口」，由品牌補資料。
+6. 勾選後下載修改版，系統用同一組問題再量一次，比較前後。
+
+需要 Cloudflare 金鑰；模擬模式只做稽核，不顯示能見度數字。
+
+**限制**：這是用 LLM 模擬，不是實際查詢 ChatGPT、Google 或 Perplexity。真正的 AI 搜尋還看網站能否被爬取、外部提及和權威度，這裡測不到。問題少、每題只跑一次，數字會波動。
+
+**MCP 分工**：`page-intake` 收件 → `geo-inspector`（`audit_citability`、`get_page_text`）稽核 → Brand Agent 依 `brand-guideline` 審查 → `report-log` 記錄。品牌名稱跟步驟 1 選的品牌相同時，才會另外比對官方事實和品牌規則。
+
+品牌經理可以在步驟 1 新增自己的品牌（`save_brand`，只有 `manager` 身分能用）。
 
 ## 安裝（Windows）
 
@@ -80,11 +100,11 @@ python app.py
 
 ## 網站設計者：用 Claude Code 接 MCP
 
-`.mcp.json` 已經設定好三個 server（品牌資料用 `designer` 身分）。
+`.mcp.json` 已經設定好四個 server（品牌資料用 `designer` 身分）。
 
 1. 在 VS Code 開啟 `geo_agent_final` 資料夾。
 2. 終端機先啟用 venv（`venv\Scripts\activate`），再輸入 `claude`。`.mcp.json` 用的指令是 `python`，所以要在啟用 venv 的終端機裡啟動 Claude Code。
-3. 第一次會詢問是否信任專案的 MCP server，選允許。輸入 `/mcp` 可以看到三個 server 已連線。
+3. 第一次會詢問是否信任專案的 MCP server，選允許。輸入 `/mcp` 可以看到四個 server 已連線。
 4. 可以直接說「幫我檢查官網的 GEO 問題並修改」，或使用 server 提供的指令 `/mcp__geo-inspector__geo_review`。
 
 `CLAUDE.md` 寫了 Claude Code 修改官網時要遵守的規則（事實一律查 MCP、不可以改 `site/original/` 等）。

@@ -4,7 +4,7 @@
 
 | 資料夾 | 內容 |
 | --- | --- |
-| [`geo_agent_final/`](geo_agent_final/) | 期末系統：3 個 MCP server、Probe／Audit／GEO／Brand Agent、網頁前端、Demo 官網 |
+| [`geo_agent_final/`](geo_agent_final/) | 期末系統：4 個 MCP server、Probe／Audit／GEO／Brand Agent、網頁前端、Demo 官網 |
 
 安裝與執行方式請看 [`geo_agent_final/README.md`](geo_agent_final/README.md)。
 

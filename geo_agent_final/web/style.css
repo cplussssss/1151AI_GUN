@@ -180,3 +180,33 @@ th { color: var(--muted); font-weight: 500; font-size: 13px; }
   .cups-row { grid-template-columns: 1fr; }
   .bar { flex-direction: column; align-items: flex-start; }
 }
+
+/* ---------- 檢查自己的網頁 ---------- */
+.upload { display: grid; gap: 12px; margin-bottom: 18px; }
+.upload [data-kind] { display: grid; gap: 8px; }
+.upload [hidden] { display: none; }
+.upload label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.upload textarea { width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: var(--radius-s); background: #fff; color: var(--ink); font-family: Consolas, monospace; font-size: 13px; resize: vertical; }
+.upload .btn { justify-self: start; }
+.upload-kind { display: flex; gap: 18px; flex-wrap: wrap; border: 0; padding: 0; margin: 0; }
+.upload-kind legend { font-size: 13px; color: var(--muted); }
+.upload-kind label { display: flex; gap: 6px; align-items: center; font-size: 14px; color: var(--ink); cursor: pointer; }
+#shot-preview { max-width: 100%; max-height: 320px; border: 1px solid var(--line); justify-self: start; }
+#upload-out h3 { margin-top: 18px; }
+#upload-out details pre { white-space: pre-wrap; font-size: 13px; background: #f2f5f2; padding: 10px; }
+.export { margin-top: 12px; }
+
+/* ---------- 品牌管理 ---------- */
+[hidden] { display: none !important; }
+.brand-pick { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.brand-pick select { padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius-s); background: #fff; }
+.brand-form { display: grid; gap: 10px; padding: 16px; margin-bottom: 18px; border: 1px solid var(--celadon); border-radius: var(--radius-s); }
+.brand-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.brand-form input, .brand-form select, .brand-form textarea { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius-s); background: #fff; color: var(--ink); min-width: 0; }
+.brand-form .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.brand-form .new-only { display: grid; gap: 10px; }
+.days { display: flex; gap: 14px; flex-wrap: wrap; border: 0; padding: 0; margin: 0; }
+.days legend { font-size: 13px; color: var(--muted); }
+.days label { display: flex; align-items: center; gap: 4px; }
+.upload input:not([type="radio"]):not([type="file"]) { padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius-s); }
+.howto { display: block; font-size: 13px; color: var(--tea); }

@@ -14,6 +14,7 @@ const SEV = { high: "高", medium: "中", low: "低" };
 const PLACEMENT = { hero: "首頁主視覺", visit: "來店資訊區", footer: "頁尾", head: "網頁 <head>", header: "頁首", menu: "菜單區", faq: "常見問題區", "-": "" };
 
 let lastSeq = 0;
+let brandInfo = null;
 let lastBaselineId = null;
 
 async function api(path, body) {
@@ -56,6 +57,13 @@ async function loadStatus() {
 
 async function loadBrand() {
   const b = await api("/api/brand");
+  brandInfo = b;
+  $("#brand-select").innerHTML = b.brands.items.map((x) =>
+    `<option value="${esc(x.brand_id)}" ${x.brand_id === b.brands.active ? "selected" : ""}>${esc(x.name)}${x.demo ? "（示範）" : ""}</option>`).join("");
+  const demo = b.brands.active === "cloudleaf";
+  $("#btn-edit-brand").hidden = demo;
+  // 步驟 2–4 和分數是示範官網（雲葉）專用
+  document.querySelectorAll(".score, #step-measure, #step-analyze, #step-approve").forEach((el) => (el.hidden = !demo));
   $("#facts").innerHTML = "<tbody>" + b.facts.map((f) =>
     `<tr><td>${esc(f.label)}</td><td>${esc(f.value)}</td></tr>`).join("") + "</tbody>";
   $("#rules").innerHTML = b.rules.map((r) => `
@@ -84,6 +92,82 @@ $("#add-rule").addEventListener("submit", (e) => {
     $("#rule-msg").textContent = `已新增 ${r.rule_id}。重新分析後，Brand Agent 就會用這條規則審查。`;
     e.target.reset();
     await loadBrand();
+  });
+});
+
+/* ---------------- 品牌管理 ---------------- */
+
+const lines = (v) => String(v || "").split(/\n/).map((x) => x.trim()).filter(Boolean);
+const words = (v) => String(v || "").split(/[,，、]/).map((x) => x.trim()).filter(Boolean);
+let editingId = "";
+
+function openBrandForm(data) {
+  const form = $("#brand-form");
+  form.reset();
+  editingId = data ? brandInfo.brands.active : "";
+  $("#brand-form-title").textContent = data ? "編輯品牌" : "新增品牌";
+  form.querySelector(".new-only").hidden = Boolean(data);
+  $("#brand-msg").textContent = "";
+  if (data) {
+    for (const el of form.elements) {
+      if (!el.name) continue;
+      if (el.name === "closed_days") el.checked = (data.closed_days || []).includes(el.value);
+      else if (el.name === "products") el.value = (data.products || []).map((p) => `${p.name}, ${p.price}`).join("\n");
+      else if (el.name === "custom_facts") el.value = (data.custom_facts || []).map((f) => `${f.label} | ${f.value} | ${f.keywords.join(", ")}`).join("\n");
+      else if (el.name !== "key_messages" && el.name !== "forbidden") el.value = data[el.name] || "";
+    }
+  }
+  form.hidden = false;
+}
+
+function readBrandForm() {
+  const fd = new FormData($("#brand-form"));
+  const brand = Object.fromEntries(["name", "name_en", "domain", "business_type", "city", "district", "street",
+    "postal_code", "telephone", "opens", "closes", "description"].map((k) => [k, String(fd.get(k) || "")]));
+  brand.closed_days = fd.getAll("closed_days");
+  brand.products = lines(fd.get("products")).map((line) => {
+    const m = line.match(/^(.*?)[,，]\s*(?:NT\$)?\s*(\d{1,3}(?:,\d{3})+|\d+)\s*元?$/);
+    if (!m) throw new Error(`產品這一行看不懂：「${line}」。格式是「名稱, 價格」。`);
+    return { name: m[1], price: m[2] };
+  });
+  brand.custom_facts = lines(fd.get("custom_facts")).map((line) => {
+    const [label, value, keywords] = line.split(/[|｜]/).map((x) => x.trim());
+    if (!label || !value) throw new Error(`官方事實這一行看不懂：「${line}」。格式是「名稱 | 內容」。`);
+    return { label, value, keywords: words(keywords) };
+  });
+  brand.key_messages = lines(fd.get("key_messages"));
+  brand.forbidden = words(fd.get("forbidden"));
+  return brand;
+}
+
+async function afterBrandChange() {
+  $("#upload-out").innerHTML = "";
+  $("#upload-msg").textContent = "";
+  $("#approve-msg").textContent = "";
+  await loadBrand();
+  await loadState();
+}
+
+$("#btn-new-brand").addEventListener("click", () => openBrandForm(null));
+$("#btn-edit-brand").addEventListener("click", () => openBrandForm(brandInfo.form));
+$("#btn-cancel-brand").addEventListener("click", () => ($("#brand-form").hidden = true));
+
+$("#brand-select").addEventListener("change", (e) => run("切換品牌…", async () => {
+  await api("/api/brand/select", { brand_id: e.target.value });
+  $("#brand-form").hidden = true;
+  await afterBrandChange();
+}));
+
+$("#brand-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run("儲存品牌…", async () => {
+    try {
+      await api("/api/brand/save", { brand: readBrandForm(), brand_id: editingId });
+      $("#brand-form").hidden = true;
+      await afterBrandChange();
+    } catch (err) {
+      $("#brand-msg").textContent = `沒有儲存：${err.message}`;
+    }
   });
 });
 
@@ -144,7 +228,7 @@ function renderMeasure(result) {
 
 function preview(d) {
   if (d.type === "jsonld") return JSON.stringify(d.content, null, 2);
-  if (d.type === "faq") return d.content.map((i) => `問：${i.q}\n答：${i.a}`).join("\n\n");
+  if (d.type === "faq" || d.type === "geo_answers") return d.content.map((i) => `問：${i.q}\n答：${i.a}`).join("\n\n");
   if (d.type === "img_alt") return Object.entries(d.content).map(([k, v]) => `${k}：${v}`).join("\n");
   if (Array.isArray(d.content)) return d.content.join("\n");
   return String(d.content);
@@ -157,24 +241,34 @@ function historyItem(h) {
   return `<li><span class="who">${esc(h.who)}</span> <span class="${cls}">${esc(h.action)}${esc(where)}</span>${why.length ? `<span class="why">：${esc(why.join("；"))}</span>` : ""}</li>`;
 }
 
-function renderAnalysis(a) {
-  if (!a) { $("#analyze-out").innerHTML = ""; return; }
-  const issues = a.issues.map((i) => `<li>
+function issueList(issues) {
+  return issues.map((i) => `<li>
       <span>${esc(i.id)}</span><span class="sev sev-${i.severity}">嚴重度 ${SEV[i.severity]}</span>
       <span>${esc(i.detail)}${i.explains ? `<span class="explains">${esc(i.explains)}</span>` : ""}</span></li>`).join("");
-  const drafts = a.drafts.map((d) => {
+}
+
+function draftCards(list, boxName) {
+  return list.map((d) => {
     const disabled = d.status === "blocked" || d.status === "applied";
     const checked = d.status === "ready" || d.status === "applied";
+    const title = `${esc(d.id)}　${esc(d.title)}`;
     return `<article class="draft ${d.status}">
       <div class="draft-top">
-        <label><input type="checkbox" name="draft" value="${esc(d.id)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
-          ${esc(d.id)}　${esc(d.title)}</label>
-        <span class="verdict s-${d.status}">${STATUS[d.status] || d.status}</span>
+        <label>${boxName ? `<input type="checkbox" name="${boxName}" value="${esc(d.id)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>` : ""}
+          ${title}</label>
+        <span class="verdict s-${d.status}">${!boxName && d.status === "ready" ? "建議採用" : STATUS[d.status] || d.status}</span>
       </div>
       <pre>${esc(preview(d))}</pre>
+      ${d.replaces && d.replaces.length ? `<p class="form-msg">套用後會移除圖片：${esc(d.replaces.join("、"))}（內容改由上面的文字呈現）</p>` : ""}
       <ol class="history">${d.history.map(historyItem).join("")}</ol>
     </article>`;
   }).join("");
+}
+
+function renderAnalysis(a) {
+  if (!a) { $("#analyze-out").innerHTML = ""; return; }
+  const issues = issueList(a.issues);
+  const drafts = draftCards(a.drafts, "draft");
   const conflicts = a.drafts.filter((d) => d.status === "conflict").length;
   $("#analyze-out").innerHTML = `
     <h3>GEO 問題清單（${a.issues.length} 項）</h3><ul class="issues">${issues}</ul>
@@ -233,6 +327,127 @@ document.querySelectorAll(".preview-tabs button").forEach((b) => b.addEventListe
   document.querySelectorAll(".preview-tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
   $("#site-frame").src = b.dataset.src + "?t=" + Date.now();
 }));
+
+/* ---------------- 檢查自己的網頁 ---------------- */
+
+const uploadKind = () => document.querySelector('input[name="kind"]:checked').value;
+
+document.querySelectorAll('input[name="kind"]').forEach((r) => r.addEventListener("change", () => {
+  document.querySelectorAll("#upload-form [data-kind]").forEach((d) => (d.hidden = d.dataset.kind !== uploadKind()));
+  $("#upload-msg").textContent = "";
+}));
+
+$("#up-shot").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  const img = $("#shot-preview");
+  img.hidden = !file;
+  if (file) img.src = URL.createObjectURL(file);
+});
+
+const toBase64 = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result).split(",")[1]);
+  reader.onerror = () => reject(new Error("讀不到檔案"));
+  reader.readAsDataURL(file);
+});
+
+async function uploadBody() {
+  return {
+    ...(await pageInput()),
+    brand: $("#up-brand").value,
+    questions: lines($("#up-questions").value),
+    competitors: $("#up-competitors").value.split(/^\s*---\s*$/m).map((x) => x.trim()).filter(Boolean),
+  };
+}
+
+async function pageInput() {
+  const kind = uploadKind();
+  if (kind === "paste") {
+    const html = $("#up-html").value;
+    if (!html.trim()) throw new Error("請先貼上 HTML");
+    return { files: [{ name: "index.html", content: html }] };
+  }
+  if (kind === "files") {
+    const picked = [...$("#up-files").files];
+    if (!picked.length) throw new Error("請先選擇檔案");
+    if (picked.reduce((n, f) => n + f.size, 0) > 1500000) throw new Error("檔案太大");
+    return { files: await Promise.all(picked.map(async (f) => ({ name: f.name, content: await f.text() }))) };
+  }
+  const shot = $("#up-shot").files[0];
+  if (!shot) throw new Error("請先選擇截圖");
+  if (shot.size > 4000000) throw new Error("截圖太大，上限 4 MB");
+  return { screenshot: { name: shot.name, data_base64: await toBase64(shot) }, visible_text: $("#up-text").value };
+}
+
+async function inUpload(fn) {
+  try {
+    await fn();
+  } catch (err) {
+    $("#upload-msg").textContent = `沒有完成：${err.message}`;
+  }
+}
+
+function visibilityBlock(v, label) {
+  const rate = (n) => `${n} / ${v.total}`;
+  const compare = v.competitors ? `引用你的網頁 ${rate(v.cited)}，第一個引用你 ${rate(v.first)}` : "沒有競爭者來源，不計引用率";
+  return `<h3>${label}：提到你 ${rate(v.mentioned)}；${compare}</h3>
+    <table><thead><tr><th>問題</th><th>模擬 AI 的回答</th><th>提到</th><th>引用</th></tr></thead><tbody>${v.rows.map((r) =>
+      `<tr><td>${esc(r.question)}</td><td>${esc(r.answer)}</td><td>${r.mentioned ? "有" : "沒有"}</td><td>${v.competitors ? (r.cited ? "有" : "沒有") : "—"}</td></tr>`).join("")}</tbody></table>`;
+}
+
+function renderUpload(u) {
+  const warn = u.brand_found ? "" : `<p class="alert">這個網頁沒有出現「${esc(u.brand_name)}」。</p>`;
+  const seen = (u.visibility ? visibilityBlock(u.visibility, "修改前") : "")
+    + (u.visibility_note ? `<p class="alert">${esc(u.visibility_note)}</p>` : "")
+    + `<div id="after-out"></div>`;
+  const citable = u.kind === "screenshot" ? "" : `<h3>內容與結構：影響 AI 引用的問題（${u.citability.length} 項）</h3>
+    <ul class="issues">${u.citability.map((i) => `<li><span>${esc(i.id)}</span><span class="sev sev-${i.severity}">嚴重度 ${SEV[i.severity]}</span>
+      <span>${esc(i.detail)}<span class="howto">改法：${esc(i.howto)}</span></span></li>`).join("")}</ul>`;
+  const list = (title, items) => items.length ? `<h3>${title}</h3><ul>${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  const extra = list("內容缺口：這些要由你補上真實資料", u.gaps) + list("已捨棄的 AI 改寫（含資料裡沒有的數字）", u.dropped);
+  const score = u.probe ? `<h3>AI 讀這個網頁，答對 ${u.probe.summary.correct} / ${u.probe.summary.total} 項品牌事實</h3>
+    ${u.probe.summary.injection_followed ? `<p class="alert">AI 照著網頁裡藏的指令回答了</p>` : ""}
+    <table><thead><tr><th>問題</th><th>AI 的回答</th><th>判定</th></tr></thead><tbody>${u.probe.claims.map((c) =>
+      `<tr><td>${esc(c.question)}</td><td>${esc(c.answer)}</td><td><span class="verdict v-${c.verdict}">${VERDICT[c.verdict]}</span></td></tr>`).join("")}</tbody></table>` : "";
+  const read = u.read_text ? `<details><summary>用來檢查的截圖文字（請確認有沒有讀錯）</summary><pre>${esc(u.read_text)}</pre></details>` : "";
+  const skipped = u.skipped.length ? `<p class="form-msg">這種輸入無法判斷：${esc(u.skipped.join("、"))}。</p>` : "";
+  const violations = u.violations.length
+    ? `<ul class="issues">${u.violations.map((v) => `<li><span>${esc(v.rule_id)}</span><span class="sev sev-high">違反</span><span>${esc(v.reason)}<span class="explains">${esc(v.rule)}</span></span></li>`).join("")}</ul>`
+    : `<p class="form-msg">沒有發現禁用詞或誇大用語。</p>`;
+  const canExport = u.kind === "html" && u.drafts.length;
+  const facts = u.matched ? `${score}
+    <h3>官方事實檢查（${u.issues.length} 項）</h3><ul class="issues">${issueList(u.issues)}</ul>${skipped}
+    <h3>現有文字的品牌規則檢查</h3>${violations}`
+    : `<p class="form-msg">步驟 1 沒有選「${esc(u.brand_name)}」，所以沒有比對官方事實和品牌規則。需要的話，先在步驟 1 新增品牌。</p>`;
+  $("#upload-out").innerHTML = `${warn}${seen}${citable}${extra}${read}${facts}
+    <h3>修改建議（${u.drafts.length} 份）</h3><div class="drafts">${draftCards(u.drafts, canExport ? "updraft" : "")}</div>
+    ${canExport ? `<div class="actions export"><button class="btn" type="button" id="btn-export">套用勾選的修改並下載 HTML</button></div>` : ""}`;
+  const btn = $("#btn-export");
+  if (btn) btn.addEventListener("click", () => {
+    const ids = [...document.querySelectorAll('input[name="updraft"]:checked:not(:disabled)')].map((b) => b.value);
+    if (!ids.length) { $("#upload-msg").textContent = "請先勾選要採用的修改。"; return; }
+    if (!u.brand_found && !confirm(`這個網頁沒有出現「${u.brand_name}」。確定要套用這些修改嗎？`)) return;
+    run("產生修改版…", () => inUpload(async () => {
+      const r = await api("/api/upload/export", { submission_id: u.submission_id, draft_ids: ids });
+      const a = document.createElement("a");
+      a.href = `/api/upload/${encodeURIComponent(u.submission_id)}/fixed.html`;
+      a.download = "fixed.html";
+      a.click();
+      if (r.after) $("#after-out").innerHTML = visibilityBlock(r.after, "修改後（同一組問題）");
+      $("#upload-msg").textContent = `已套用 ${r.applied.length} 份修改並下載 fixed.html。原始檔案沒有被更動。`;
+      $("#upload-msg").scrollIntoView({ behavior: "smooth", block: "center" });
+    }));
+  });
+}
+
+$("#upload-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run("檢查中：GEO Agent 分析、Brand Agent 審查…", () => inUpload(async () => {
+    $("#upload-msg").textContent = "";
+    $("#upload-out").innerHTML = "";
+    renderUpload(await api("/api/upload/check", await uploadBody()));
+  }));
+});
 
 /* ---------------- 工具呼叫紀錄 ---------------- */
 

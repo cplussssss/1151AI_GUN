@@ -13,7 +13,7 @@ from pathlib import Path
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -94,6 +94,29 @@ class RuleAddIn(BaseModel):
     keywords: list[str]
 
 
+class UploadIn(BaseModel):
+    files: list[dict] | None = None
+    screenshot: dict | None = None
+    visible_text: str = ""
+    brand: str = ""
+    questions: list[str] = []
+    competitors: list[str] = []
+
+
+class ExportIn(BaseModel):
+    submission_id: str
+    draft_ids: list[str]
+
+
+class SelectIn(BaseModel):
+    brand_id: str
+
+
+class BrandIn(BaseModel):
+    brand: dict
+    brand_id: str = ""
+
+
 @app.get("/")
 async def index():
     return FileResponse(ROOT / "web" / "index.html")
@@ -149,6 +172,37 @@ async def approve(body: ApproveIn):
 async def reset():
     pipe().reset()
     return {"ok": True}
+
+
+@app.post("/api/upload/check")
+async def check_upload(body: UploadIn):
+    return await guarded(pipe().check_upload(
+        body.files, body.screenshot, body.visible_text[:20000], body.brand[:60],
+        [q[:200] for q in body.questions], [c[:20000] for c in body.competitors]))
+
+
+@app.post("/api/upload/export")
+async def export_upload(body: ExportIn):
+    return await guarded(pipe().export_upload(body.submission_id, body.draft_ids))
+
+
+@app.get("/api/upload/{submission_id}/fixed.html")
+async def download_fixed(submission_id: str):
+    html = await guarded(pipe().fixed_html(submission_id))
+    # 內容來自使用者上傳：一律當附件下載，不在本站的網域執行
+    return Response(html, media_type="text/html; charset=utf-8", headers={
+        "Content-Disposition": 'attachment; filename="fixed.html"', "Content-Security-Policy": "sandbox",
+        "X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/api/brand/select")
+async def select_brand(body: SelectIn):
+    return await guarded(pipe().select_brand(body.brand_id))
+
+
+@app.post("/api/brand/save")
+async def save_brand(body: BrandIn):
+    return await guarded(pipe().save_brand(body.brand, body.brand_id))
 
 
 @app.get("/api/trace")
