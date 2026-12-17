@@ -168,6 +168,10 @@ class Pipeline:
             else:
                 for d in result["drafts"]:
                     await self.hub.call("GEO Agent", "report", "save_draft", {"run_id": result["run_id"], "draft": d})
+            for d in result["drafts"]:
+                if d["type"] in site_patcher.VISIBLE_TYPES:
+                    d["visible"] = True
+                    d["snippet"] = site_patcher.snippet_html(d)
             result.update({
                 "submission_id": sid, "kind": kind, "files": sub["files"], "probe": probe_result,
                 "brand_id": profile["brand_id"], "brand_name": brand, "matched": matched,
@@ -192,7 +196,7 @@ class Pipeline:
         self.hub.log("GEO Agent", "llm", "LLM 讀取截圖上的文字")
         return text
 
-    async def export_upload(self, submission_id: str, draft_ids: list[str]) -> dict[str, Any]:
+    async def export_upload(self, submission_id: str, draft_ids: list[str], replace_images: bool = False) -> dict[str, Any]:
         async with self.lock:
             up = self.upload
             if not up or up["submission_id"] != submission_id:
@@ -203,7 +207,7 @@ class Pipeline:
                 raise ValueError("只有上傳 HTML 才能產生修改版")
             sub = await self.hub.call("使用者", "intake", "get_submission", {"submission_id": submission_id})
             chosen = [d for d in up["drafts"] if d["id"] in draft_ids and d["status"] in ("ready", "conflict")]
-            html, done = site_patcher.apply_html(sub["html"], chosen)
+            html, done = site_patcher.apply_html(sub["html"], chosen, replace_images, allow_new_visible=False)
             await self.hub.call("使用者", "intake", "save_fixed", {"submission_id": submission_id, "html": html})
             self.hub.log("使用者", "step", f"套用 {len(done)} 份修改，產生修改版 HTML")
             after = None

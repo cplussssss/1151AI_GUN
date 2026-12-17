@@ -55,8 +55,14 @@ async def main() -> None:
         ids = [d["id"] for d in r["drafts"] if d["status"] == "ready"]
         assert (await p.export_upload(r["submission_id"], ids))["applied"] == ids
         fixed = await p.fixed_html(r["submission_id"])
-        assert "menu.svg" not in fixed and "hours.svg" not in fixed and "logo.svg" in fixed, "文字化的圖片要移除"
+        assert "menu.svg" in fixed and "hours.svg" in fixed and "logo.svg" in fixed, "預設要保留原圖，維持原本外觀"
+        assert "<details" in fixed and 'id="geo-style"' in fixed, "文字版收在圖片下方的摺疊區，樣式只加一次"
         assert fixed.count("週二至週日 11:00–20:00</") == 1 and "哪一天公休" not in fixed, "同一資訊只出現一次"
+        # 選擇「移除已改成文字的圖片」時，文字直接取代圖片
+        await p.export_upload(r["submission_id"], ids, replace_images=True)
+        swapped = await p.fixed_html(r["submission_id"])
+        assert "menu.svg" not in swapped and "hours.svg" not in swapped and "logo.svg" in swapped, "文字化的圖片要移除"
+        assert swapped.count("週二至週日 11:00–20:00</") == 1, "同一資訊只出現一次"
         again = await p.check_upload([{"name": "index.html", "content": fixed}], None, "")
         show("修改版", again)
         print("   AI 答對:", again["probe"]["summary"]["correct"], "/ 9")

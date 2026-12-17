@@ -106,6 +106,7 @@ class UploadIn(BaseModel):
 class ExportIn(BaseModel):
     submission_id: str
     draft_ids: list[str]
+    replace_images: bool = False
 
 
 class SelectIn(BaseModel):
@@ -120,6 +121,16 @@ class BrandIn(BaseModel):
 @app.get("/")
 async def index():
     return FileResponse(ROOT / "web" / "index.html")
+
+
+@app.get("/brand")
+async def brand_page():
+    return FileResponse(ROOT / "web" / "brand.html")
+
+
+@app.get("/demo")
+async def demo_page():
+    return FileResponse(ROOT / "web" / "demo.html")
 
 
 @app.get("/api/status")
@@ -183,7 +194,7 @@ async def check_upload(body: UploadIn):
 
 @app.post("/api/upload/export")
 async def export_upload(body: ExportIn):
-    return await guarded(pipe().export_upload(body.submission_id, body.draft_ids))
+    return await guarded(pipe().export_upload(body.submission_id, body.draft_ids, body.replace_images))
 
 
 @app.get("/api/upload/{submission_id}/fixed.html")

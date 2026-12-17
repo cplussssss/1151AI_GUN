@@ -142,16 +142,18 @@ def build(path: Path, brand_id: str, data: dict) -> dict[str, Any]:
     """新增或更新品牌資料庫。更新時保留現有的品牌規則（規則在介面的清單上管理）。"""
     b = normalize(data)
     old_rules = []
-    if path.exists():
-        con = sqlite3.connect(path)
-        old_rules = con.execute("SELECT id, type, text, patterns, enabled FROM rules").fetchall()
-        con.close()
-        path.unlink()
     path.parent.mkdir(parents=True, exist_ok=True)
+    existing = path.exists()
+    # Windows 上，別的 MCP 連線開著資料庫時不能刪檔，所以更新時留著檔案、只換內容
+    con = sqlite3.connect(path, timeout=15)
+    if existing:
+        old_rules = con.execute("SELECT id, type, text, patterns, enabled FROM rules").fetchall()
+        for table in ("profile", "facts", "products", "rules"):
+            con.execute(f"DELETE FROM {table}")
+    else:
+        con.executescript(SCHEMA)
     rules = old_rules or [(i, t, text, json.dumps(p, ensure_ascii=False), 1) for i, t, text, p in rules_of(b)]
     facts = facts_of(b)
-    con = sqlite3.connect(path)
-    con.executescript(SCHEMA)
     con.executemany("INSERT INTO profile VALUES (?, ?)", profile_of(brand_id, b).items())
     con.executemany("INSERT INTO facts VALUES (?, ?, ?, ?, ?)",
                     [(k, label, v, q, json.dumps(p, ensure_ascii=False)) for k, label, v, q, p in facts])

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>品牌資料：登錄官方事實與品牌規則・GEO 品牌助理</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/web/style.css?v=20261217b">
+</head>
+<body>
+  <header class="bar">
+    <a class="logo" href="/"><svg width="30" height="30" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#2f5d50"/><path d="M9 14h12v5c0 4-2.7 7-6 7s-6-3-6-7z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M21 16c3.5 0 3.5 5 0 5" fill="none" stroke="#fff" stroke-width="2"/><path d="M13 8c0 1.5 1.5 1.5 1.5 3.2M17 8c0 1.5 1.5 1.5 1.5 3.2" stroke="#a9d1c2" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>GEO 品牌助理</a>
+    <nav class="nav" aria-label="主選單">
+      <a href="/">檢查我的網頁</a>
+      <a href="/brand" aria-current="page">品牌資料</a>
+      <a href="/demo">示範：雲葉茶舖</a>
+    </nav>
+    <div class="bar-actions"><span id="llm-chip" class="chip">連線中…</span></div>
+  </header>
+  <section class="hero">
+    <div class="hero-inner">
+      <span class="eyebrow">品牌資料・品牌經理</span>
+      <h1>設定品牌的標準答案與規則</h1>
+      <p class="lead">登錄官方事實、主打訊息和禁用詞。之後檢查網頁時，系統會用這些資料比對 AI 的回答，並審查每一份修改草稿。</p>
+    </div>
+  </section>
+
+  <div class="layout single">
+    <main>
+      <section class="step">
+        <div class="brand-pick">
+          <label>目前的品牌 <select id="brand-select"></select></label>
+          <button class="btn" type="button" id="btn-new-brand">新增品牌</button>
+          <button class="btn ghost" type="button" id="btn-edit-brand" hidden>編輯這個品牌</button>
+        </div>
+        <p class="form-msg" id="page-msg" role="status"></p>
+        <div class="actions" id="next-step"></div>
+        <form id="brand-form" class="brand-form" hidden>
+          <h3 id="brand-form-title">新增品牌</h3>
+          <p class="form-msg">只有品牌名稱必填。有填的項目才會拿來比對，請只填確定正確的資料。</p>
+          <div class="grid">
+            <label>品牌名稱 *<input name="name" required></label>
+            <label>英文名稱<input name="name_en"></label>
+            <label>行業<input name="domain" placeholder="例如：手工皮件店"></label>
+            <label>店家類型
+              <select name="business_type">
+                <option value="LocalBusiness">一般實體店家</option>
+                <option value="CafeOrCoffeeShop">咖啡廳／茶飲</option>
+                <option value="Restaurant">餐廳</option>
+                <option value="Bakery">烘焙</option>
+                <option value="Store">零售商店</option>
+                <option value="Organization">公司或線上品牌</option>
+              </select>
+            </label>
+            <label>城市<input name="city" placeholder="例如：台中市"></label>
+            <label>行政區<input name="district" placeholder="例如：西區"></label>
+            <label>街道門牌<input name="street" placeholder="例如：美村路 1 號"></label>
+            <label>郵遞區號<input name="postal_code"></label>
+            <label>電話<input name="telephone" placeholder="例如：04-1234-5678"></label>
+            <label>開始營業<input name="opens" type="time"></label>
+            <label>結束營業<input name="closes" type="time"></label>
+          </div>
+          <fieldset class="days"><legend>公休日</legend>
+            <label><input type="checkbox" name="closed_days" value="Monday">一</label>
+            <label><input type="checkbox" name="closed_days" value="Tuesday">二</label>
+            <label><input type="checkbox" name="closed_days" value="Wednesday">三</label>
+            <label><input type="checkbox" name="closed_days" value="Thursday">四</label>
+            <label><input type="checkbox" name="closed_days" value="Friday">五</label>
+            <label><input type="checkbox" name="closed_days" value="Saturday">六</label>
+            <label><input type="checkbox" name="closed_days" value="Sunday">日</label>
+          </fieldset>
+          <label>一句話介紹<input name="description"></label>
+          <label>產品與價格（一行一項：名稱, 價格。前 4 項會拿來問 AI）
+            <textarea name="products" rows="4" placeholder="短夾, 1280"></textarea>
+          </label>
+          <label>其他官方事實（一行一項：名稱 | 內容 | 關鍵字。關鍵字選填，用逗號分開）
+            <textarea name="custom_facts" rows="3" placeholder="保固 | 手工車縫保固一年 | 保固, 一年"></textarea>
+          </label>
+          <div class="new-only">
+            <label>主打訊息（一行一則，寫短詞）<textarea name="key_messages" rows="2" placeholder="台灣手工"></textarea></label>
+            <label>禁用詞（用逗號分開）<input name="forbidden" placeholder="便宜, 廉價"></label>
+          </div>
+          <div class="actions">
+            <button class="btn" type="submit">儲存</button>
+            <button class="btn ghost" type="button" id="btn-cancel-brand">取消</button>
+          </div>
+          <p class="form-msg" id="brand-msg" role="status"></p>
+        </form>
+        <div class="two">
+          <div>
+            <h3>官方事實（標準答案）</h3>
+            <table class="facts" id="facts"></table>
+          </div>
+          <div>
+            <h3>編號規則</h3>
+            <ul class="rules" id="rules"></ul>
+            <form class="add-rule" id="add-rule">
+              <h3>新增規則</h3>
+              <div class="row">
+                <label>類型
+                  <select name="rule_type">
+                    <option value="forbidden">禁用詞</option>
+                    <option value="key_message">主打訊息</option>
+                  </select>
+                </label>
+                <label class="grow">關鍵字（用逗號分開）
+                  <input name="keywords" placeholder="例如：平價, 划算" required>
+                </label>
+              </div>
+              <label>規則說明
+                <input name="text" placeholder="例如：不得出現「平價」「划算」。" required>
+              </label>
+              <button class="btn" type="submit">加入規則</button>
+              <p class="form-msg" id="rule-msg" role="status"></p>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="busy" id="busy" hidden><span id="busy-text">處理中…</span></div>
+  <script src="/web/common.js"></script>
+  <script src="/web/brand.js"></script>
+</body>
+</html>
