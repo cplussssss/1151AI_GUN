@@ -195,13 +195,23 @@ async function pollTrace() {
   } catch (_) { /* 伺服器重啟中 */ }
 }
 
+/* 工具呼叫紀錄預設隱藏，只給自己看：網址加 ?trace=1 開啟（會記住），?trace=0 關閉 */
+function traceEnabled() {
+  const q = new URLSearchParams(location.search).get("trace");
+  if (q !== null) localStorage.setItem("showTrace", q === "0" ? "" : "1");
+  return localStorage.getItem("showTrace") === "1";
+}
+
 async function startPage(init) {
+  const showTrace = traceEnabled();
+  document.body.classList.toggle("show-trace", showTrace);
   try {
     await loadStatus();
     await init();
   } catch (err) {
     alertMsg(err.message);
   }
+  if (!showTrace) return;
   pollTrace();
   setInterval(pollTrace, 1200);
 }

@@ -11,7 +11,7 @@
   <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/web/style.css?v=20261217b">
+  <link rel="stylesheet" href="/web/style.css?v=20261218t">
   <script type="application/ld+json">
   {"@context":"https://schema.org","@type":"WebApplication","name":"GEO 品牌助理","description":"檢查網頁內容與結構，量測生成式 AI 是否提到、引用品牌，並提出經品牌規則審查的修改建議。","applicationCategory":"BusinessApplication","operatingSystem":"Web","inLanguage":"zh-Hant-TW"}
   </script>
@@ -64,7 +64,17 @@
             <label>HTML、CSS、JS、JSX、TSX、Vue、Svelte（可多選）
               <input type="file" id="up-files" multiple accept=".html,.htm,.css,.js,.mjs,.jsx,.ts,.tsx,.vue,.svelte,.json">
             </label>
-            <p class="form-msg">有 HTML 檔時檢查 index.html（沒有就取第一個 HTML）。只有元件原始碼時做靜態分析，不會執行程式。</p>
+            <p class="form-msg">有 HTML 檔時檢查 index.html（沒有就取第一個 HTML）。只有元件原始碼時做靜態分析，不會執行程式。CSS 檔請一起選，預覽和下載的 fixed.html 才會有原本的樣式。</p>
+          </div>
+          <div data-kind="paste files" class="preview-assets">
+            <label>網站網址（選填，讓預覽和下載的 fixed.html 載入相對路徑的 CSS 和圖片）
+              <input id="up-base" type="url" placeholder="https://www.example.com/" autocomplete="url">
+            </label>
+            <div data-kind="paste">
+              <label>CSS（選填，貼上網站的樣式表，預覽和下載的 fixed.html 都會套用）
+                <textarea id="up-css" rows="5" spellcheck="false" placeholder=".hero { … }"></textarea>
+              </label>
+            </div>
           </div>
           <div data-kind="shot" hidden>
             <label>截圖（PNG、JPG、WebP，4 MB 以內）
@@ -100,7 +110,7 @@
   </div>
 
   <div class="busy" id="busy" hidden><span id="busy-text">處理中…</span></div>
-  <script src="/web/common.js"></script>
-  <script src="/web/check.js"></script>
+  <script src="/web/common.js?v=20261218t"></script>
+  <script src="/web/check.js?v=20261218b"></script>
 </body>
 </html>

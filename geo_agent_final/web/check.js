@@ -4,7 +4,7 @@
 const uploadKind = () => document.querySelector('input[name="kind"]:checked').value;
 
 document.querySelectorAll('input[name="kind"]').forEach((r) => r.addEventListener("change", () => {
-  document.querySelectorAll("#upload-form [data-kind]").forEach((d) => (d.hidden = d.dataset.kind !== uploadKind()));
+  document.querySelectorAll("#upload-form [data-kind]").forEach((d) => (d.hidden = !d.dataset.kind.split(" ").includes(uploadKind())));
   $("#page-msg").textContent = "";
 }));
 
@@ -23,14 +23,28 @@ const toBase64 = (file) => new Promise((resolve, reject) => {
 });
 
 let originalHtml = "";
+/* 預覽用的樣式來源：只在瀏覽器裡用來還原外觀，不會寫進下載的 fixed.html */
+let previewAssets = { css: [], baseUrl: "" };
+
+function readBaseUrl() {
+  const raw = $("#up-base").value.trim();
+  if (!raw) return "";
+  let url;
+  try { url = new URL(raw); } catch { throw new Error("網站網址格式不對，請輸入 https:// 開頭的完整網址"); }
+  if (!/^https?:$/.test(url.protocol)) throw new Error("網站網址只接受 http 或 https");
+  return url.href;
+}
 
 async function pageInput() {
   const kind = uploadKind();
   originalHtml = "";
+  previewAssets = { css: [], baseUrl: "" };
   if (kind === "paste") {
     const html = $("#up-html").value;
     if (!html.trim()) throw new Error("請先貼上 HTML");
     originalHtml = html;
+    const css = $("#up-css").value;
+    previewAssets = { css: css.trim() ? [{ name: "", content: css }] : [], baseUrl: readBaseUrl() };
     return { files: [{ name: "index.html", content: html }] };
   }
   if (kind === "files") {
@@ -38,8 +52,10 @@ async function pageInput() {
     if (!picked.length) throw new Error("請先選擇檔案");
     if (picked.reduce((n, f) => n + f.size, 0) > 1500000) throw new Error("檔案太大");
     const files = await Promise.all(picked.map(async (f) => ({ name: f.name, content: await f.text() })));
+    const css = files.filter((f) => /\.css$/i.test(f.name));
     const htmls = files.filter((f) => /\.html?$/i.test(f.name));
     originalHtml = (htmls.find((f) => /^index\.html?$/i.test(f.name)) || htmls[0] || { content: "" }).content;
+    previewAssets = { css, baseUrl: readBaseUrl() };
     return { files };
   }
   const shot = $("#up-shot").files[0];
@@ -119,6 +135,34 @@ function visibilityBlock(v, label) {
       `<tr><td>${esc(r.question)}</td><td>${esc(r.answer)}</td><td>${r.mentioned ? "有" : "沒有"}</td><td>${v.competitors ? (r.cited ? "有" : "沒有") : "—"}</td></tr>`).join("")}</tbody></table>`;
 }
 
+const hasAssets = () => Boolean(previewAssets.css.length || previewAssets.baseUrl);
+
+/* 把上傳或貼上的 CSS 嵌進頁面，並用 <base> 讓相對路徑的樣式和圖片從原網站載入。
+   預覽一律使用；下載時由「內嵌 CSS」選項決定要不要用。 */
+function withStyles(html) {
+  if (!html) return html;
+  const { css, baseUrl } = previewAssets;
+  if (!css.length && !baseUrl) return html;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const fileName = (p) => p.split(/[?#]/)[0].split("/").pop().toLowerCase();
+  const byName = new Map(css.filter((f) => f.name).map((f) => [fileName(f.name), f.content]));
+  const used = new Set();
+  const styleTag = (text) => { const s = doc.createElement("style"); s.textContent = text; return s; };
+  doc.querySelectorAll("link[rel][href]").forEach((link) => {
+    if (!/\bstylesheet\b/i.test(link.rel)) return;
+    const name = fileName(link.getAttribute("href"));
+    if (byName.has(name)) { link.replaceWith(styleTag(byName.get(name))); used.add(name); }
+  });
+  // 沒被 <link> 用到的 CSS（例如貼上的樣式、由 JS 載入的樣式）加在最後
+  css.filter((f) => !used.has(fileName(f.name))).forEach((f) => doc.head.append(styleTag(f.content)));
+  if (baseUrl && !doc.querySelector("base[href]")) {
+    const base = doc.createElement("base");
+    base.href = baseUrl;
+    doc.head.prepend(base);
+  }
+  return "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
+}
+
 /* 修改前／修改後預覽：iframe 全部沙箱隔離，不執行 script，也不連回本站 */
 async function showPreview(submissionId) {
   const res = await fetch(`/api/upload/${encodeURIComponent(submissionId)}/fixed.html`);
@@ -133,10 +177,13 @@ async function showPreview(submissionId) {
       </div>
       <iframe class="frame" title="網頁預覽" sandbox></iframe>
     </div>
-    <p class="form-msg">預覽不執行網頁裡的程式，貼上單一 HTML 時，外部的樣式和圖片可能載入不了，畫面和實際網站會有差異。要看正式效果，請下載 fixed.html 在自己的環境開啟。</p>`;
+    <p class="form-msg">${previewAssets.css.length || previewAssets.baseUrl
+      ? `預覽已套用${previewAssets.css.length ? ` ${previewAssets.css.length} 份 CSS` : ""}${previewAssets.css.length && previewAssets.baseUrl ? "，並" : ""}${previewAssets.baseUrl ? `從 ${esc(previewAssets.baseUrl)} 載入相對路徑的資源` : ""}。`
+      : "預覽沒有樣式表可用，畫面會比實際網站陽春：在上方填「網站網址」、貼上 CSS，或連同 CSS 檔一起上傳，再檢查一次即可。"}
+      預覽不執行網頁裡的程式。</p>`;
   const frame = box.querySelector("iframe");
   const show = (which) => {
-    frame.srcdoc = which === "before" ? originalHtml : fixed;
+    frame.srcdoc = withStyles(which === "before" ? originalHtml : fixed);
     box.querySelectorAll(".preview-tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.which === which)));
   };
   box.querySelectorAll(".preview-tabs button").forEach((b) => b.addEventListener("click", () => show(b.dataset.which)));
@@ -169,7 +216,9 @@ function renderUpload(u, registered) {
     : `<p class="form-msg">「${esc(u.brand_name)}」${registered ? "" : "還沒有在〈品牌資料〉登錄，"}所以沒有比對官方事實和品牌規則。到〈品牌資料〉新增品牌後再檢查，可以多得到事實比對、品牌規則審查和更多修改草稿。</p>`;
   $("#upload-out").innerHTML = `${warn}${seen}${citable}${extra}${read}${facts}
     <h3>修改建議（${u.drafts.length} 份）</h3>${u.drafts.length ? "" : `<p class="form-msg">這次沒有可以安全套用的修改草稿。</p>`}<div class="drafts">${draftCards(u.drafts, canExport ? "updraft" : "")}</div>
-    ${canExport ? `<div class="actions export"><button class="btn" type="button" id="btn-export">套用勾選的修改並下載 HTML</button>${u.drafts.some((d) => d.replaces && d.replaces.length) ? `<label class="opt"><input type="checkbox" id="opt-replace"> 把已改成文字的圖片移除（預設保留原圖，維持原本外觀）</label>` : ""}</div><div id="preview-out"></div>` : ""}`;
+    ${canExport ? `<div class="actions export"><button class="btn" type="button" id="btn-export">套用勾選的修改並下載 HTML</button>${u.drafts.some((d) => d.replaces && d.replaces.length) ? `<label class="opt"><input type="checkbox" id="opt-replace"> 把已改成文字的圖片移除（預設保留原圖，維持原本外觀）</label>` : ""}
+      ${hasAssets() ? `<label class="opt"><input type="checkbox" id="opt-inline" checked> 把 CSS 內嵌進 fixed.html，下載後直接打開就是原本的樣式（取消勾選則保留原本的 &lt;link&gt;，適合放回網站資料夾）</label>`
+        : `<p class="form-msg">這次沒有提供 CSS，下載的 fixed.html 單獨打開會沒有樣式。想要帶樣式的檔案，請在上方填「網站網址」、貼上 CSS，或連同 CSS 檔一起上傳後再檢查一次。</p>`}</div><div id="preview-out"></div>` : ""}`;
   const btn = $("#btn-export");
   if (btn) btn.addEventListener("click", () => {
     const ids = [...document.querySelectorAll('input[name="updraft"]:checked:not(:disabled)')].map((b) => b.value);
@@ -177,13 +226,20 @@ function renderUpload(u, registered) {
     if (!u.brand_found && !confirm(`這個網頁沒有出現「${u.brand_name}」。確定要套用這些修改嗎？`)) return;
     run("產生修改版…", async () => {
       const r = await api("/api/upload/export", { submission_id: u.submission_id, draft_ids: ids, replace_images: Boolean($("#opt-replace") && $("#opt-replace").checked) });
+      const res = await fetch(`/api/upload/${encodeURIComponent(u.submission_id)}/fixed.html`);
+      if (!res.ok) throw new Error("下載修改版失敗，請再試一次");
+      let html = await res.text();
+      if ($("#opt-inline") && $("#opt-inline").checked) html = withStyles(html);
+      const href = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
       const a = document.createElement("a");
-      a.href = `/api/upload/${encodeURIComponent(u.submission_id)}/fixed.html`;
+      a.href = href;
       a.download = "fixed.html";
       a.click();
+      setTimeout(() => URL.revokeObjectURL(href), 10000);
       if (r.after) $("#after-out").innerHTML = visibilityBlock(r.after, "修改後（同一組問題）");
       await showPreview(u.submission_id);
-      $("#page-msg").textContent = `已套用 ${r.applied.length} 份修改並下載 fixed.html。原始檔案沒有被更動。`;
+      const inlined = $("#opt-inline") && $("#opt-inline").checked;
+      $("#page-msg").textContent = `已套用 ${r.applied.length} 份修改並下載 fixed.html${inlined ? "（已內嵌 CSS，可直接打開）" : ""}。原始檔案沒有被更動。`;
       $("#page-msg").scrollIntoView({ behavior: "smooth", block: "center" });
     });
   });

@@ -459,6 +459,9 @@ pre { font-family: "JetBrains Mono", Consolas, ui-monospace, monospace; }
 /* ======================================================================
    響應式
    ====================================================================== */
+body:not(.show-trace) .trace { display: none; }
+body:not(.show-trace) .layout { grid-template-columns: minmax(0, 1fr); }
+
 @media (max-width: 1100px) {
   .layout { grid-template-columns: 1fr; }
   .trace { position: static; max-height: 420px; }
